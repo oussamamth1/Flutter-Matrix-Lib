@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:matrix/matrix.dart' as matrix;
 import 'package:zt_lib_chat/src/audio/audio_recorder_service.dart';
+import 'package:zt_lib_chat/src/matrix/contact_avatar_cache.dart';
 import 'package:zt_lib_chat/src/providers/matrix_client_provider.dart';
 import 'package:zt_lib_chat/src/providers/chat_session_provider.dart';
 import 'package:zt_lib_chat/src/providers/chat_config_provider.dart';
@@ -457,6 +458,49 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     );
   }
 
+  String _resolvedTitle() {
+    final room = _room;
+    final fallback = widget.roomName ?? 'Chat';
+
+    if (room == null) return fallback;
+
+    if (room.isDirectChat) {
+      final otherId = room.directChatMatrixID;
+      if (otherId != null) {
+        final cachedName = ContactAvatarCache.instance.getName(otherId);
+        if (cachedName != null && cachedName.trim().isNotEmpty) {
+          return cachedName;
+        }
+      }
+    }
+
+    final name = room.getLocalizedDisplayname();
+    if (name.isNotEmpty) return name;
+
+    return fallback;
+  }
+
+  String? _resolvedAvatarUrl() {
+    final room = _room;
+    if (room == null) return widget.roomAvatar;
+
+    if (room.avatar != null) {
+      return room.avatar.toString();
+    }
+
+    if (room.isDirectChat) {
+      final otherId = room.directChatMatrixID;
+      if (otherId != null) {
+        final cached = ContactAvatarCache.instance.get(otherId);
+        if (cached != null && cached.isNotEmpty) {
+          return cached;
+        }
+      }
+    }
+
+    return widget.roomAvatar;
+  }
+
   PreferredSizeWidget _appBar(BuildContext context, ColorScheme cs) => AppBar(
         backgroundColor: cs.surface,
         surfaceTintColor: Colors.transparent,
@@ -469,17 +513,21 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         title: Row(children: [
           RoomAvatar(
             isDirect: _room?.isDirectChat ?? false,
-            displayName: widget.roomName ?? '',
-            avatarUrl: widget.roomAvatar,
+            displayName: _resolvedTitle(),
+            avatarUrl: _resolvedAvatarUrl(),
           ),
           const SizedBox(width: 10),
           Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(widget.roomName ?? 'Chat',
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w600),
-                  overflow: TextOverflow.ellipsis),
+              Text(
+                _resolvedTitle(),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
               Text(
                 _room?.isDirectChat == true
                     ? 'Direct message'

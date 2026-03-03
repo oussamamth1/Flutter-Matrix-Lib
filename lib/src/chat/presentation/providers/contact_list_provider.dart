@@ -3,9 +3,9 @@ import 'package:zt_lib_chat/src/chat/data/contacts_repository_impl.dart';
 import 'package:zt_lib_chat/src/chat/domain/chat_contact.dart';
 import 'package:zt_lib_chat/src/chat/usecases/fetch_contacts_usecase.dart';
 import 'package:zt_lib_chat/src/chat/usecases/get_or_create_room_usecase.dart';
-
 import 'package:zt_lib_chat/src/config/zt_chat_config.dart';
 import 'package:zt_lib_chat/src/internal/logging.dart';
+import 'package:zt_lib_chat/src/matrix/contact_avatar_cache.dart';
 import 'package:zt_lib_chat/src/models/chat_contact.dart';
 import 'package:zt_lib_chat/zt_lib_chat.dart';
 
@@ -69,6 +69,14 @@ class ContactListNotifier extends StateNotifier<ContactListState> {
     try {
       final contacts = await _fetchContacts.execute();
       chatLog('[ContactListNotifier] loaded ${contacts.length} contacts');
+
+      final config = _ref.read(ztChatConfigProvider);
+      ContactAvatarCache.instance.populate(
+        contacts: contacts,
+        environment: config.environmentConfig.environment.name,
+        serverName: config.environmentConfig.serverName,
+      );
+
       state = ContactListState(contacts: contacts);
     } catch (e) {
       chatLog('[ContactListNotifier] error: $e');

@@ -41,10 +41,11 @@ factory ChatRoomSummary.fromRoom(Room room) {
     // For DMs, prefer the other participant's avatar over the room avatar
     // (DM rooms rarely have a room-level avatar set)
     final avatarUrl = _resolveAvatarUrl(room);
+    final resolvedName = _resolveDisplayName(room);
 
     return ChatRoomSummary(
       id: room.id,
-      displayName: room.getLocalizedDisplayname(),
+      displayName: resolvedName,
       avatarUrl: avatarUrl,
       lastMessage: lastMsg,
       lastSenderId: lastEvent?.senderId,
@@ -53,6 +54,24 @@ factory ChatRoomSummary.fromRoom(Room room) {
       isDirect: room.isDirectChat,
       isEncrypted: room.encrypted,
     );
+  }
+
+  static String _resolveDisplayName(Room room) {
+    final baseName = room.getLocalizedDisplayname();
+
+    if (!room.isDirectChat) {
+      return baseName;
+    }
+
+    final otherUserId = room.directChatMatrixID;
+    if (otherUserId != null) {
+      final cachedName = ContactAvatarCache.instance.getName(otherUserId);
+      if (cachedName != null && cachedName.trim().isNotEmpty) {
+        return cachedName;
+      }
+    }
+
+    return baseName;
   }
 static String? _resolveAvatarUrl(Room room) {
     if (room.avatar != null) return room.avatar.toString();

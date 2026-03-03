@@ -8,6 +8,21 @@ import 'package:zt_lib_chat/src/matrix/matrix_client_service.dart';
 import 'package:zt_lib_chat/src/models/chat_contact.dart';
 import 'package:zt_lib_chat/zt_lib_chat.dart';
 
+class RoomCreationException implements Exception {
+  final String message;
+  final int? statusCode;
+  final dynamic body;
+
+  RoomCreationException(
+    this.message, {
+    this.statusCode,
+    this.body,
+  });
+
+  @override
+  String toString() => message;
+}
+
 class RoomCreator {
   RoomCreator._();
 
@@ -142,8 +157,29 @@ class RoomCreator {
         return roomId;
       }
 
-      chatLog('[RoomCreator] backend returned $status — failed');
-      return null;
+      // Fallback: if backend failed (e.g. 500) but a DM already exists,
+      // reuse that room instead of blocking the user.
+      final existing =
+          _findExistingDmRoom(client, matrixUserId) ?? _findRoomInAccountData(
+            client,
+            matrixUserId,
+          );
+      if (existing != null) {
+        chatLog(
+          '[RoomCreator] backend returned $status but found existing DM $existing, reusing it',
+        );
+        return existing;
+      }
+
+      final message = _buildBackendErrorMessage(status, response.data);
+      chatLog(
+        '[RoomCreator] backend returned $status — throwing RoomCreationException: $message',
+      );
+      throw RoomCreationException(
+        message,
+        statusCode: status,
+        body: response.data,
+      );
     } on DioException catch (e) {
       chatLog('[RoomCreator] DioException '
           'status=${e.response?.statusCode} body=${e.response?.data}');
@@ -153,6 +189,27 @@ class RoomCreator {
       chatLog('[RoomCreator] unexpected error: $e');
       return null;
     }
+  }
+
+  static String _buildBackendErrorMessage(
+    int status,
+    Map<String, dynamic>? body,
+  ) {
+    final rawMessage = body?['message'] ?? body?['error'] ?? body?['detail'];
+    final hasText = rawMessage is String && rawMessage.trim().isNotEmpty;
+
+    if (status >= 500) {
+      if (hasText) {
+        return 'Server error ($status): ${rawMessage.toString()}';
+      }
+      return 'Server error ($status) while creating the conversation.';
+    }
+
+    if (hasText) {
+      return rawMessage.toString();
+    }
+
+    return 'Unable to create the conversation (HTTP $status).';
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────

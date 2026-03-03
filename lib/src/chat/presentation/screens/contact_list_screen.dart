@@ -83,6 +83,13 @@ class _ContactListScreenState extends ConsumerState<ContactListScreen> {
           );
         }
       }
+    } on RoomCreationException catch (e) {
+      chatLog('[ContactListScreen] room creation error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
     } catch (e) {
       chatLog('[ContactListScreen] error: $e');
       if (mounted) {

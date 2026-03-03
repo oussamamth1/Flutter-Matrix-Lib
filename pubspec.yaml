@@ -1,0 +1,56 @@
+name: zt_lib_chat
+description: >
+  Zenify plug-and-play Matrix chat library.
+  Handles auth, session, Matrix client, event handling and room-list UI.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=2.19.0 <4.0.0"
+  flutter: ">=3.7.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # ── Matrix protocol ──────────────────────────────────────────────────────────
+  matrix: ^0.38.1
+  network_layer:
+    git:
+      url: https://gitlab.continuousnet.com/zenify-trip/mobile/zt-mobile-lib-networking.git
+      ref: v2.0.0
+
+  # ── Networking ───────────────────────────────────────────────────────────────
+  dio: ^5.4.0
+  http: ^1.2.0 # used by matrix SDK internals
+  hive_flutter: ^1.1.0
+  record: ^6.2.0
+
+  path_provider: ^2.1.2
+  permission_handler: ^12.0.1
+  # ── Storage ──────────────────────────────────────────────────────────────────
+  flutter_secure_storage: ^9.0.0
+
+  # ── State management ─────────────────────────────────────────────────────────
+  flutter_riverpod: ^2.5.1
+
+  # ── Serialization ────────────────────────────────────────────────────────────
+  freezed_annotation: ^2.4.1
+  json_annotation: ^4.8.1
+
+  # ── UI helpers ───────────────────────────────────────────────────────────────
+  cached_network_image: ^3.3.1 # avatar images
+  timeago: ^3.6.0 # "2 min ago" timestamps
+  get_it: ^8.2.0
+  audioplayers: ^6.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  build_runner: ^2.4.8
+  freezed: ^2.4.7
+  json_serializable: ^6.7.1
+  flutter_lints: ^3.0.0
+
+flutter:
+  # pure logic + UI library — no assets bundled

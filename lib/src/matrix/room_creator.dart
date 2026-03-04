@@ -47,7 +47,7 @@ class RoomCreator {
       return null;
     }
 
-    final client = matrix.client!;
+    final client = matrix.client;
     final matrixToken = client.accessToken;
     if (matrixToken == null || matrixToken.isEmpty) {
       chatLog('[RoomCreator] Matrix access token is missing');
@@ -123,12 +123,23 @@ class RoomCreator {
   }) async {
     try {
       final config = GetIt.I<ZtChatConfig>();
-      final dio = config.dioClient.dio;
+     // final dio = config.dioClient.dio;
       final chatManagerBaseUrl = config.environmentConfig.chatManagerBaseUrl;
 
       chatLog('[RoomCreator] POST $chatManagerBaseUrl/rooms/create '
           'invitee=$matrixUserId');
+final dio = Dio(BaseOptions(
+        baseUrl: chatManagerBaseUrl,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        validateStatus: (s) => s != null && s < 600,
+        receiveDataWhenStatusError: true,
+      ));
 
+      chatLog('[RoomCreator] POST $chatManagerBaseUrl/rooms/create '
+          'invitee=$matrixUserId');
       final response = await dio.post<Map<String, dynamic>>(
         '$chatManagerBaseUrl/rooms/create',
         options: Options(

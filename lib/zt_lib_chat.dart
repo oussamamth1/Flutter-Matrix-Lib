@@ -38,7 +38,7 @@ export 'src/providers/chat_session_state.dart'
 export 'src/providers/chat_session_provider.dart'
     show ztChatConfigProvider, chatSessionProvider, ChatSessionNotifier;
 export 'src/providers/room_list_provider.dart'
-    show roomListProvider, RoomListNotifier, RoomListState;
+    show roomListProvider, RoomListNotifier, RoomListState, totalUnreadProvider;
 export 'src/providers/matrix_client_provider.dart'
     show matrixClientProvider, rawMatrixClientProvider;
 

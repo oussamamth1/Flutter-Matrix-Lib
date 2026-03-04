@@ -94,7 +94,7 @@ class RoomListScreen extends ConsumerWidget {
       floatingActionButton: 
            FloatingActionButton(
               onPressed: () => _openContactList(context),
-              tooltip: 'New conversation',
+             
               child: const Icon(Icons.edit_outlined),
             ),
           

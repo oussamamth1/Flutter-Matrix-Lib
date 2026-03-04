@@ -93,6 +93,7 @@ class ZtChatConfig {
   /// Number of messages fetched per page during initial load and lazy loading.
   /// Defaults to 20.
   final int historyCount;
+  final int historyRoomCount;
 
   /// How many pixels from the top of the list triggers loading older messages.
   /// Defaults to 300.
@@ -107,6 +108,7 @@ class ZtChatConfig {
     this.getDisplayName,
     this.historyCount = 20,
     this.loadMoreThreshold = 300,
+    this.historyRoomCount = 5,
   });
 }
 

@@ -156,3 +156,8 @@ void _onSessionReady() {
 final roomListProvider = StateNotifierProvider<RoomListNotifier, RoomListState>(
   (ref) => RoomListNotifier(ref),
 );
+/// Total unread messages across all rooms
+final totalUnreadProvider = Provider<int>((ref) {
+  final roomList = ref.watch(roomListProvider);
+  return roomList.rooms.fold(0, (sum, room) => sum + room.unreadCount);
+});

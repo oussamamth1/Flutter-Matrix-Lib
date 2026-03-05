@@ -33,7 +33,6 @@
 //   void clear() => _cache.clear();
 // }
 import 'package:zt_lib_chat/src/chat/domain/chat_contact.dart';
-import 'package:zt_lib_chat/src/models/chat_contact.dart';
 
 /// In-memory cache mapping Matrix user ID → avatar URL.
 ///

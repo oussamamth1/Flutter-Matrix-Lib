@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:matrix/matrix.dart' as matrix;
+import 'package:path_provider/path_provider.dart';
 import 'package:zt_lib_chat/src/chat/abstractions/chat_message.dart';
 import 'package:zt_lib_chat/src/chat/abstractions/chat_room.dart';
 import 'package:zt_lib_chat/src/chat/providers/chat_provider_interface.dart';
 
 import 'package:zt_lib_chat/src/internal/logging.dart';
 import 'package:zt_lib_chat/src/matrix/matrix_client_service.dart';
+import 'package:zt_lib_chat/zt_lib_chat.dart';
 
 class MatrixChatProvider implements ChatProviderInterface {
   final MatrixClientService _matrix = MatrixClientService();
@@ -17,35 +19,56 @@ class MatrixChatProvider implements ChatProviderInterface {
   final Map<String, matrix.Timeline> _timelines = {};
   final Map<String, StreamController<List<ChatMessage>>> _messageControllers =
       {};
-@override
+  @override
   String? get currentUserId =>
       _matrix.isInitialized ? _matrix.client.userID : null;
   // ── Mappers ────────────────────────────────────────────
 
-  ChatMessage _toMessage(matrix.Event e) => ChatMessage(
-        id: e.eventId,
-        body: e.body,
-        senderId: e.senderId,
-        timestamp: e.originServerTs,
-        type: _mapType(e),
-        replyToId: e.relationshipEventId,
-        status: _mapStatus(e.status),
-      );
+  ChatMessage _toMessage(matrix.Event e) {
+    String? audioUrl;
+    int? audioDurationMs;
+
+    if (e.messageType == matrix.MessageTypes.Audio) {
+      // Matrix stores the URL in content['url'] (mxc:// URI)
+      final mxcUrl = e.content.tryGet<String>('url');
+      if (mxcUrl != null) {
+        audioUrl = Uri.parse(mxcUrl).getDownloadUri(_matrix.client).toString();
+      }
+      // Duration is in content['info']['duration'] (milliseconds)
+      audioDurationMs =
+          e.content.tryGetMap<String, Object?>('info')?.tryGet<int>('duration');
+    }
+
+    return ChatMessage(
+      id: e.eventId,
+      body: e.body,
+      senderId: e.senderId,
+      timestamp: e.originServerTs,
+      type: _mapType(e),
+      replyToId: e.relationshipEventId,
+      status: _mapStatus(e.status),
+      audioUrl: audioUrl, // ✅ now populated
+      audioDurationMs:
+          audioDurationMs, // ✅ bonus: slider shows correct duration
+    );
+  }
 
   ChatMessageType _mapType(matrix.Event e) {
-    if (e.messageType == matrix.MessageTypes.Audio) return ChatMessageType.audio;
-    if (e.messageType == matrix.MessageTypes.Image) return ChatMessageType.image;
+    if (e.messageType == matrix.MessageTypes.Audio)
+      return ChatMessageType.audio;
+    if (e.messageType == matrix.MessageTypes.Image)
+      return ChatMessageType.image;
     if (e.messageType == matrix.MessageTypes.File) return ChatMessageType.file;
     return ChatMessageType.text;
   }
 
- ChatMessageStatus _mapStatus(matrix.EventStatus s) {
+  ChatMessageStatus _mapStatus(matrix.EventStatus s) {
     if (s == matrix.EventStatus.sending) return ChatMessageStatus.sending;
     if (s == matrix.EventStatus.error) return ChatMessageStatus.error;
     return ChatMessageStatus.sent;
   }
 
-   ChatRoom _toRoom(matrix.Room r) => ChatRoom(
+  ChatRoom _toRoom(matrix.Room r) => ChatRoom(
         id: r.id,
         name: r.getLocalizedDisplayname(),
         avatarUrl: r.avatar?.toString(),
@@ -56,7 +79,6 @@ class MatrixChatProvider implements ChatProviderInterface {
         lastMessage: r.lastEvent != null ? _toMessage(r.lastEvent!) : null,
       );
 
-
   List<ChatMessage> _filteredMessages(matrix.Timeline timeline) =>
       timeline.events.reversed
           .where((e) =>
@@ -66,9 +88,23 @@ class MatrixChatProvider implements ChatProviderInterface {
           .toList();
 
   // ── Lifecycle ──────────────────────────────────────────
-
   @override
-  Future<bool> init() => _matrix.init();
+  Future<bool> init() async {
+    // Clean slate — clear any stale timelines/controllers from previous session
+    for (final t in _timelines.values) {
+      t.cancelSubscriptions();
+    }
+    _timelines.clear();
+
+    for (final c in _messageControllers.values) {
+      await c.close();
+    }
+    _messageControllers.clear();
+
+    // Delegates to MatrixClientService.init() which has all the guard logic
+    // (_initialized check, _initInFlight guard, token probe, boot)
+    return _matrix.init();
+  }
 
   @override
   Future<void> dispose() async {
@@ -85,6 +121,30 @@ class MatrixChatProvider implements ChatProviderInterface {
     _messageControllers.clear();
 
     await _matrix.reset();
+  }
+  @override
+  Future<String> downloadAudio(String roomId, String messageId) async {
+    final timeline = _timelines[roomId];
+    if (timeline == null) {
+      throw StateError('[MatrixChatProvider] No timeline for room: $roomId');
+    }
+
+    final event = timeline.events.firstWhere(
+      (e) => e.eventId == messageId,
+      orElse: () =>
+          throw StateError('[MatrixChatProvider] Event not found: $messageId'),
+    );
+
+    // downloadAndDecryptAttachment handles both encrypted and plain rooms
+    final matrixFile = await event.downloadAndDecryptAttachment();
+
+    final tempDir = await getTemporaryDirectory();
+    final safeName = messageId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
+    final tempFile = File('${tempDir.path}/voice_$safeName.m4a');
+    await tempFile.writeAsBytes(matrixFile.bytes);
+
+    chatLog('[MatrixChatProvider] audio cached at: ${tempFile.path}');
+    return tempFile.path;
   }
 
   // ── Rooms ──────────────────────────────────────────────
@@ -138,7 +198,6 @@ class MatrixChatProvider implements ChatProviderInterface {
     return controller.stream;
   }
 
-
   // ── Messages ───────────────────────────────────────────
 
   @override
@@ -150,7 +209,8 @@ class MatrixChatProvider implements ChatProviderInterface {
     if (timeline == null) return [];
     return _filteredMessages(timeline);
   }
-@override
+
+  @override
   Future<void> loadMoreHistory(String roomId, {int limit = 20}) async {
     final timeline = _timelines[roomId];
     if (timeline == null) return;
@@ -227,7 +287,8 @@ class MatrixChatProvider implements ChatProviderInterface {
       return null;
     }
   }
-@override
+
+  @override
   Future<String?> sendAudio(
     String roomId,
     String filePath, {
@@ -376,7 +437,9 @@ class MatrixChatProvider implements ChatProviderInterface {
       //   historyCount: limit,
       //   filter: matrix.StateFilter(types: [matrix.EventTypes.Message]),
       // );
-      await timeline.requestHistory(historyCount: limit,filter: matrix.StateFilter(types: [matrix.EventTypes.Message]));
+      await timeline.requestHistory(
+          historyCount: limit,
+          filter: matrix.StateFilter(types: [matrix.EventTypes.Message]));
 
       _timelines[roomId] = timeline;
       chatLog('[MatrixChatProvider] timeline opened for $roomId');
@@ -391,5 +454,30 @@ class MatrixChatProvider implements ChatProviderInterface {
     final room = _matrix.client.getRoomById(roomId);
     if (room == null) throw StateError('Room not found: $roomId');
     return room;
+  }
+
+  @override
+  Future<void> logout() async {
+    chatLog('[MatrixChatProvider] logout started');
+
+    // 1. Cancel timelines
+    for (final t in _timelines.values) {
+      t.cancelSubscriptions();
+    }
+    _timelines.clear();
+
+    // 2. Close stream controllers
+    for (final c in _messageControllers.values) {
+      await c.close();
+    }
+    _messageControllers.clear();
+
+    // 3. Reset ChatSession flags
+    ChatSession.reset();
+
+    // 4. Full Matrix + auth + token wipe
+    await ZtChat.logout();
+
+    chatLog('[MatrixChatProvider] logout complete');
   }
 }

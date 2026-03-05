@@ -30,7 +30,10 @@ abstract class ChatProviderInterface {
     String roomId, {
     int limit = 20,
   });
-
+  Future<String> downloadAudio(
+    String roomId,
+    String messageId,
+  );
   /// Load older messages (pagination).
   /// Implementations push updates via [messagesStream].
   Future<void> loadMoreHistory(
@@ -84,4 +87,6 @@ abstract class ChatProviderInterface {
   /// The ID of the currently authenticated user.
   /// Used by the UI to determine [ChatMessage.isMe()].
   String? get currentUserId;
+/// Full logout — tears down the session, clears credentials.
+  Future<void> logout();
 }

@@ -75,16 +75,24 @@ class MatrixClientService {
   ///
   /// Safe to call multiple times — returns immediately if already initialized.
   /// Returns `false` if credentials are missing or boot fails.
-  Future<bool> init() async {
+
+Future<bool> init() async {
     if (_initialized) return true;
 
-    // Guard against concurrent init calls
+    // ✅ Guard: reset stale _initInFlight in case of a previous crashed init
     if (_initInFlight) {
       chatLog('[MatrixClientService] init already in flight — waiting');
-      while (_initInFlight) {
+      int waited = 0;
+      while (_initInFlight && waited < 50) {
         await Future.delayed(const Duration(milliseconds: 50));
+        waited++;
       }
-      return _initialized;
+      // If still in flight after 2.5s, reset and retry
+      if (_initInFlight) {
+        chatLog('[MatrixClientService] init stuck — resetting flight flag');
+        _initInFlight = false;
+      }
+      if (_initialized) return true;
     }
 
     _initInFlight = true;
@@ -128,6 +136,34 @@ class MatrixClientService {
     } finally {
       _initInFlight = false;
     }
+  }
+
+// ── Reset ─────────────────────────────────────────────────────────────────────
+
+  Future<void> reset() async {
+    chatLog('[MatrixClientService] reset started');
+
+    // ✅ Reset flight flag so next init() doesn't get stuck
+    _initInFlight = false;
+
+    await _syncSub?.cancel();
+    await _timelineSub?.cancel();
+    _syncSub = null;
+    _timelineSub = null;
+
+    _onSyncListeners.clear();
+    _onEventListeners.clear();
+
+    try {
+      await _client?.dispose();
+    } catch (e) {
+      chatLog('[MatrixClientService] dispose error (ignored): $e');
+    }
+
+    _client = null;
+    _initialized = false;
+
+    chatLog('[MatrixClientService] reset complete');
   }
 
 Future<bool> _boot() async {
@@ -380,30 +416,7 @@ void _startEventListeners() {
 
   // ── Reset ─────────────────────────────────────────────────────────────────────
 
-  /// Tear down the client and reset all state.
-  /// Call this on logout or when switching users.
-  Future<void> reset() async {
-    chatLog('[MatrixClientService] reset started');
-
-    await _syncSub?.cancel();
-    await _timelineSub?.cancel();
-    _syncSub = null;
-    _timelineSub = null;
-
-    _onSyncListeners.clear();
-    _onEventListeners.clear();
-
-    try {
-      await _client?.dispose();
-    } catch (e) {
-      chatLog('[MatrixClientService] dispose error (ignored): $e');
-    }
-    _client = null;
-    _initialized = false;
-
-    chatLog('[MatrixClientService] reset complete');
-  }
-
+ 
   // ── Private utils ─────────────────────────────────────────────────────────────
 
   Room _requireRoom(String roomId) {

@@ -1,14 +1,18 @@
 import 'dart:io';
+
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:get_it/get_it.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:zt_lib_chat/src/chat/abstractions/chat_message.dart';
+import 'package:zt_lib_chat/src/chat/providers/chat_provider_interface.dart';
 
 /// A single message bubble in the chat timeline.
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final String currentUserId;
+  final String roomId;
   final bool isDirect;
   final VoidCallback onReply;
   final VoidCallback? onEdit;
@@ -18,6 +22,7 @@ class MessageBubble extends StatelessWidget {
     super.key,
     required this.message,
     required this.currentUserId,
+    required this.roomId,
     this.isDirect = true,
     required this.onReply,
     this.onEdit,
@@ -110,7 +115,15 @@ class MessageBubble extends StatelessWidget {
 
                     // Body
                     if (message.isAudio)
-                      AudioMessageWidget(message: message, isMe: _isMe)
+                      AudioMessageWidget(
+                        message: message,
+                        isMe: _isMe,
+                        // Download & decrypt via provider — works for both
+                        // encrypted and plain Matrix rooms
+                        onDownload: (messageId) =>
+                            GetIt.I<ChatProviderInterface>()
+                                .downloadAudio(roomId, messageId),
+                      )
                     else
                       Text(
                         message.body,
@@ -298,9 +311,6 @@ class MessageBubble extends StatelessWidget {
   }
 
   String _senderDisplayName() {
-    // replyToSender is reused here as a cached display name
-    // Providers should populate ChatMessage.replyToSender = sender name
-    // For group chats, fall back to humanized Matrix ID
     final id = message.senderId;
     final localPart = id.split(':').first.replaceFirst('@', '');
     final withoutEnv = localPart.contains('-')
@@ -339,10 +349,15 @@ class AudioMessageWidget extends StatefulWidget {
   final ChatMessage message;
   final bool isMe;
 
+  /// Called on first play to download & decrypt the audio.
+  /// Returns the local cached file path.
+  final Future<String> Function(String messageId) onDownload;
+
   const AudioMessageWidget({
     super.key,
     required this.message,
     required this.isMe,
+    required this.onDownload,
   });
 
   @override
@@ -355,23 +370,25 @@ class _AudioMessageWidgetState extends State<AudioMessageWidget> {
   bool _loading = false;
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
+
+  /// Cached local path — avoids re-downloading on replay.
   String? _cachedPath;
 
   @override
   void initState() {
     super.initState();
 
-    // Pre-populate duration from metadata if available
     if (widget.message.audioDurationMs != null) {
       _duration = Duration(milliseconds: widget.message.audioDurationMs!);
     }
 
     _player.onPlayerComplete.listen((_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _playing = false;
           _position = Duration.zero;
         });
+      }
     });
     _player.onDurationChanged.listen((d) {
       if (mounted) setState(() => _duration = d);
@@ -391,19 +408,13 @@ class _AudioMessageWidgetState extends State<AudioMessageWidget> {
     setState(() => _loading = true);
     try {
       if (_cachedPath == null) {
-        // ✅ Provider-agnostic: prefer local path, fall back to remote URL
         if (widget.message.audioLocalPath != null) {
+          // Just recorded on this device — play directly, no download needed
           _cachedPath = widget.message.audioLocalPath;
-        } else if (widget.message.audioUrl != null) {
-          // Stream directly from URL (Firebase / S3)
-          await _player.play(UrlSource(widget.message.audioUrl!));
-          setState(() {
-            _playing = true;
-            _loading = false;
-          });
-          return;
         } else {
-          throw Exception('No audio source available');
+          // Download & decrypt from Matrix homeserver.
+          // Works for both encrypted and plain rooms.
+          _cachedPath = await widget.onDownload(widget.message.id);
         }
       }
 
@@ -463,7 +474,9 @@ class _AudioMessageWidgetState extends State<AudioMessageWidget> {
               ? Padding(
                   padding: const EdgeInsets.all(8),
                   child: CircularProgressIndicator(
-                      strokeWidth: 2, color: iconColor),
+                    strokeWidth: 2,
+                    color: iconColor,
+                  ),
                 )
               : IconButton(
                   padding: EdgeInsets.zero,

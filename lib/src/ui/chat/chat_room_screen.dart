@@ -2346,10 +2346,10 @@ Future<void> _loadInitial() async {
                             if (showDate) _dateDivider(msg.timestamp, cs),
                             if (showUnread) _unreadDivider(cs),
                             // ✅ MessageBubble now takes ChatMessage — no Matrix types
-                      MessageBubble(
+                 MessageBubble(
                               message: msg,
-                              currentUserId: _chat.currentUserId ??
-                                  '', // ✅ from ChatProviderInterface
+                              currentUserId: _chat.currentUserId ?? '',
+                              roomId: widget.roomId, // ← add this
                               isDirect: widget.isDirect,
                               onReply: () => _startReply(msg),
                               onEdit: msg.canEdit(_chat.currentUserId ?? '')

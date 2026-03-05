@@ -1,28 +1,13 @@
+import 'package:get_it/get_it.dart';
 import 'package:zt_lib_chat/src/api/matrix_ensure_api.dart';
 import 'package:zt_lib_chat/src/auth/auth_service.dart';
 import 'package:zt_lib_chat/src/auth/token_storage.dart';
+import 'package:zt_lib_chat/src/chat/providers/chat_provider_interface.dart';
 import 'package:zt_lib_chat/src/config/zt_chat_config.dart';
 import 'package:zt_lib_chat/src/internal/environment_resolver.dart';
 import 'package:zt_lib_chat/src/internal/logging.dart';
 import 'package:zt_lib_chat/src/matrix/matrix_client_service.dart';
 
-/// Orchestrates the full Matrix chat session lifecycle.
-///
-/// ## State machine
-/// ```
-///  cold start
-///      │
-///      ▼
-///  ensureReady()
-///      │
-///      ├─ user/env changed? ──► logout + clearAll
-///      │
-///      ├─ no Matrix session? ──► POST /matrix/ensure ──► saveFromLoginResponse
-///      │
-///      └─ MatrixClientService.init()
-///             ├─ ok  ──► _ready = true
-///             └─ fail ──► _ready = false, rethrow
-/// ```
 class ChatSession {
   ChatSession._();
 
@@ -41,15 +26,6 @@ class ChatSession {
 
   // ── ensureReady ───────────────────────────────────────────────────────────────
 
-  /// Ensure the Matrix session is ready.
-  ///
-  /// - [config]      → injected [ZtChatConfig] from the host app
-  /// - [userId]      → current app user ID
-  /// - [displayName] → optional Matrix display name
-  ///
-  /// The main-app access token is NOT a parameter — it is attached
-  /// automatically by the host app's Dio interceptors on the one
-  /// backend call this method makes (POST /matrix/ensure).
   static Future<bool> ensureReady({
     required ZtChatConfig config,
     required String userId,
@@ -87,8 +63,6 @@ class ChatSession {
       );
 
       // ── 2. Persist app identity ────────────────────────────────────────────
-      // Note: we do NOT store the main-app access token here.
-      // It lives in the host app's DioClient and is never owned by this lib.
       await Future.wait([
         tokens.saveAppUserId(userId),
         tokens.saveMatrixEnvironment(environment),
@@ -110,9 +84,11 @@ class ChatSession {
             '[ChatSession] existing session found userId=${session.userId}');
       }
 
-      // ── 4. Boot Matrix client ──────────────────────────────────────────────
-      final matrix = MatrixClientService();
-      final ok = await matrix.init();
+      // ── 4. Boot via ChatProviderInterface ──────────────────────────────────
+      // ✅ Use the interface instead of calling MatrixClientService directly.
+      // This ensures MatrixChatProvider.init() clears stale timelines/controllers
+      // before booting the Matrix client on re-login.
+      final ok = await GetIt.I<ChatProviderInterface>().init();
 
       _ready = ok;
       chatLog('[ChatSession] init result: $ok');
@@ -144,9 +120,8 @@ class ChatSession {
           'user: $storedUserId → $newUserId | '
           'env: $storedEnv → $newEnv');
 
-      await MatrixClientService().reset();
-      await AuthService.logout();
-      await tokens.clearAll();
+      // ✅ Logout through the interface so timelines/streams are also torn down
+      await GetIt.I<ChatProviderInterface>().logout();
 
       chatLog('[ChatSession] stale session cleared');
     }
@@ -161,8 +136,7 @@ class ChatSession {
     final loginResponse = await MatrixEnsureApi.fromParts(
       dio: config.dioClient.dio,
       baseUrl: config.environmentConfig.chatManagerBaseUrl,
-      apiVersion:
-          '', // chatManagerBaseUrl is the full base — no version segment
+      apiVersion: '',
     ).ensure(
       environment: environment,
       uuid: userId,

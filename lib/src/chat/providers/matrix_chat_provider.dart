@@ -45,15 +45,17 @@ class MatrixChatProvider implements ChatProviderInterface {
     return ChatMessageStatus.sent;
   }
 
-  ChatRoom _toRoom(matrix.Room r) => ChatRoom(
+   ChatRoom _toRoom(matrix.Room r) => ChatRoom(
         id: r.id,
         name: r.getLocalizedDisplayname(),
         avatarUrl: r.avatar?.toString(),
         isDirect: r.isDirectChat,
+        isEncrypted: r.encrypted,
         unreadCount: r.notificationCount,
         lastActivity: r.lastEvent?.originServerTs,
         lastMessage: r.lastEvent != null ? _toMessage(r.lastEvent!) : null,
       );
+
 
   List<ChatMessage> _filteredMessages(matrix.Timeline timeline) =>
       timeline.events.reversed
@@ -135,6 +137,7 @@ class MatrixChatProvider implements ChatProviderInterface {
 
     return controller.stream;
   }
+
 
   // ── Messages ───────────────────────────────────────────
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:zt_lib_chat/src/chat/abstractions/chat_room.dart';
 import 'package:zt_lib_chat/src/models/room_summary.dart';
 import 'package:zt_lib_chat/src/ui/rooms/room_avatar.dart';
 import 'package:zt_lib_chat/src/ui/rooms/timestamp_formatter.dart';
@@ -16,7 +17,7 @@ import 'package:zt_lib_chat/src/ui/rooms/timestamp_formatter.dart';
 /// Fully customizable via [RoomListScreen.tileBuilder] if the
 /// default style doesn't match your app.
 class RoomListTile extends StatelessWidget {
-  final ChatRoomSummary room;
+  final ChatRoom room;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -43,7 +44,7 @@ class RoomListTile extends StatelessWidget {
             // ── Avatar ───────────────────────────────────────────────────────
             RoomAvatar(
               avatarUrl: room.avatarUrl,
-              displayName: room.displayName,
+              displayName: room.name,
               isDirect: room.isDirect,
               size: 48,
             ),
@@ -63,7 +64,7 @@ class RoomListTile extends StatelessWidget {
                           children: [
                             Flexible(
                               child: Text(
-                                room.displayName,
+                                room.name,
                                 style: theme.textTheme.titleSmall?.copyWith(
                                   fontWeight: hasUnread
                                       ? FontWeight.w600
@@ -110,7 +111,7 @@ class RoomListTile extends StatelessWidget {
                       // Last message preview
                       Expanded(
                         child: Text(
-                          room.lastMessage ?? 'No messages yet',
+                          room.lastMessage?.body ?? 'No messages yet',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: hasUnread
                                 ? colors.onSurface

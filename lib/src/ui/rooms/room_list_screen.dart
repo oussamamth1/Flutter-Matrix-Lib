@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:get_it/get_it.dart';
+import 'package:zt_lib_chat/src/chat/abstractions/chat_room.dart';
 import 'package:zt_lib_chat/src/chat/presentation/screens/contact_list_screen.dart';
-import 'package:zt_lib_chat/src/models/room_summary.dart';
+import 'package:zt_lib_chat/src/chat/providers/chat_provider_interface.dart';
 import 'package:zt_lib_chat/src/providers/chat_session_provider.dart';
 import 'package:zt_lib_chat/src/providers/chat_session_state.dart';
-import 'package:zt_lib_chat/src/providers/room_list_provider.dart';
 import 'package:zt_lib_chat/src/ui/rooms/room_list_tile.dart';
 
 /// The conversations list screen.
@@ -29,13 +30,12 @@ import 'package:zt_lib_chat/src/ui/rooms/room_list_tile.dart';
 ///   appBarTitle: 'Messages',
 /// )
 /// ```
-class RoomListScreen extends ConsumerWidget {
+class RoomListScreen extends ConsumerStatefulWidget {
   /// Called when a room tile is tapped.
-  /// The host app handles navigation — the lib never pushes routes itself.
-  final void Function(ChatRoomSummary room)? onRoomTap;
+  final void Function(ChatRoom room)? onRoomTap;
 
   /// Called when a room tile is long-pressed.
-  final void Function(ChatRoomSummary room)? onRoomLongPress;
+  final void Function(ChatRoom room)? onRoomLongPress;
 
   /// Called when a new or existing DM room is ready after tapping a contact.
   /// If null, the compose FAB is hidden.
@@ -51,7 +51,7 @@ class RoomListScreen extends ConsumerWidget {
   final Widget? emptyStateWidget;
 
   /// Widget builder for each room tile.
-  final Widget Function(ChatRoomSummary room)? tileBuilder;
+  final Widget Function(ChatRoom room)? tileBuilder;
 
   const RoomListScreen({
     super.key,
@@ -64,56 +64,66 @@ class RoomListScreen extends ConsumerWidget {
     this.tileBuilder,
   });
 
+  @override
+  ConsumerState<RoomListScreen> createState() => _RoomListScreenState();
+}
+
+class _RoomListScreenState extends ConsumerState<RoomListScreen> {
+  late final ChatProviderInterface _chat;
+  List<ChatRoom> _rooms = [];
+  bool _loadingRooms = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _chat = GetIt.I<ChatProviderInterface>();
+    // Seed with current snapshot immediately, then stream live updates
+    _rooms = _chat.getRooms();
+    _loadingRooms = _rooms.isEmpty;
+
+    _chat.roomsStream().listen((rooms) {
+      if (!mounted) return;
+      setState(() {
+        _rooms = rooms;
+        _loadingRooms = false;
+      });
+    });
+  }
+
   void _openContactList(BuildContext context) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => ContactListScreen(
           onRoomReady: (roomId) {
-            Navigator.pop(context); // ← close contact list
-         //   onNewRoom?.call(roomId); // ← host app navigates to chat room
+            Navigator.pop(context);
+            widget.onNewRoom?.call(roomId);
           },
-          // onError: (e) {
-          //   ScaffoldMessenger.of(context).showSnackBar(
-          //     SnackBar(content: Text('Error: $e')),
-          //   );
-          // },
         ),
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final session = ref.watch(chatSessionProvider);
-    final roomList = ref.watch(roomListProvider);
 
     return Scaffold(
- 
-      // ✅ Compose FAB — only shown if onNewRoom is provided
-      floatingActionButton: 
-           FloatingActionButton(
-              onPressed: () => _openContactList(context),
-             
-              child: const Icon(Icons.edit_outlined),
-            ),
-          
-      body: _buildBody(context, session, roomList, ref),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _openContactList(context),
+        child: const Icon(Icons.edit_outlined),
+      ),
+      body: _buildBody(context, session),
     );
   }
 
-  Widget _buildBody(
-    BuildContext context,
-    ChatSessionState session,
-    RoomListState roomList,
-    WidgetRef ref,
-  ) {
-    // ── Session initializing ───────────────────────────────────────────────────
+  Widget _buildBody(BuildContext context, ChatSessionState session) {
+    // ── Session initializing ───────────────────────────────────────────────
     if (session.isInitializing) {
       return const _LoadingView(message: 'Connecting to chat…');
     }
 
-    // ── Session error ──────────────────────────────────────────────────────────
+    // ── Session error ──────────────────────────────────────────────────────
     if (session.hasError) {
       return _ErrorView(
         error: session.error,
@@ -121,42 +131,37 @@ class RoomListScreen extends ConsumerWidget {
       );
     }
 
-    // ── Room list loading ──────────────────────────────────────────────────────
-    if (roomList.isLoading) {
+    // ── Rooms loading ──────────────────────────────────────────────────────
+    if (_loadingRooms) {
       return const _LoadingView(message: 'Loading conversations…');
     }
 
-    // ── Room list error ────────────────────────────────────────────────────────
-    if (roomList.hasError) {
-      return _ErrorView(
-        error: roomList.error,
-        onRetry: () => ref.read(roomListProvider.notifier).refresh(),
-      );
+    // ── Empty state ────────────────────────────────────────────────────────
+    if (_rooms.isEmpty) {
+      return widget.emptyStateWidget ?? const _EmptyView();
     }
 
-    // ── Empty state ────────────────────────────────────────────────────────────
-    if (roomList.isEmpty) {
-      return emptyStateWidget ?? const _EmptyView();
-    }
-
-    // ── Room list ──────────────────────────────────────────────────────────────
+    // ── Room list ──────────────────────────────────────────────────────────
     return RefreshIndicator(
-      onRefresh: () async => ref.read(roomListProvider.notifier).refresh(),
+      onRefresh: () async {
+        final rooms = _chat.getRooms();
+        if (mounted) setState(() => _rooms = rooms);
+      },
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: roomList.rooms.length,
+        itemCount: _rooms.length,
         separatorBuilder: (_, __) => const Divider(
           height: 1,
           indent: 72,
           endIndent: 0,
         ),
         itemBuilder: (context, index) {
-          final room = roomList.rooms[index];
-          return tileBuilder?.call(room) ??
+          final room = _rooms[index];
+          return widget.tileBuilder?.call(room) ??
               RoomListTile(
                 room: room,
-                onTap: () => onRoomTap?.call(room),
-                onLongPress: () => onRoomLongPress?.call(room),
+                onTap: () => widget.onRoomTap?.call(room),
+                onLongPress: () => widget.onRoomLongPress?.call(room),
               );
         },
       ),
